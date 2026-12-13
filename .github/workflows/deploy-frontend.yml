@@ -1,0 +1,114 @@
+name: Deploy Frontend
+
+# ─────────────────────────────────────────────────────────────
+# Trigger: otomatis saat ada push ke branch main
+# yang menyentuh file di folder frontend/
+#
+# Site    : https://aira.zenx.my.id
+# VPS User: zenx-aira
+# Path    : /home/zenx-aira/htdocs/aira.zenx.my.id
+# ─────────────────────────────────────────────────────────────
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "frontend/**"
+      - ".github/workflows/deploy-frontend.yml"
+  # Trigger run to verify NVM fix
+
+  # Tombol manual deploy dari tab Actions di GitHub
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: Build & Deploy ke aira.zenx.my.id
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Checkout kode
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Setup Node.js
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      # 3. Install dependencies
+      - name: Install npm dependencies
+        working-directory: frontend
+        run: npm ci
+
+      # 4. Build untuk production
+      # VITE_API_BASE_URL → tambahkan di GitHub Secrets
+      - name: Build production (Vite)
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}
+        run: npm run build
+
+      # 5. Deploy ke VPS via SSH sebagai user "zenx-aira"
+      - name: SSH Deploy ke VPS
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: zenx-aira
+          key: ${{ secrets.FRONTEND_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          command_timeout: 10m
+          script: |
+            set -e
+            echo "─────────────────────────────────────"
+            echo " Deploy Frontend — aira.zenx.my.id"
+            echo "─────────────────────────────────────"
+
+            # Load NVM (Node Version Manager) & PATH agar npm terbaca di non-interactive SSH
+            export NVM_DIR="$HOME/.nvm"
+            if [ -s "$NVM_DIR/nvm.sh" ]; then
+              . "$NVM_DIR/nvm.sh"
+            fi
+
+            # Tambahkan path Node/NPM bawaan CloudPanel ke PATH
+            export PATH="$PATH:$HOME/.nvm/versions/node/v20.18.0/bin:$HOME/.nvm/versions/node/v20/bin:/usr/local/bin:/usr/bin:/bin"
+
+            SITE_DIR="$HOME/htdocs/aira.zenx.my.id"
+
+            # Jika belum di-clone, clone dulu
+            if [ ! -d "$SITE_DIR/.git" ]; then
+              echo " Clone repo pertama kali..."
+              # Hapus file bawaan CloudPanel jika ada
+              rm -rf "$SITE_DIR"/* "$SITE_DIR"/.htaccess 2>/dev/null || true
+              git clone https://${{ secrets.GH_PAT }}@github.com/Buthzz/AIRA.git "$SITE_DIR"
+            fi
+
+            echo "⬇  Pull kode terbaru dari main..."
+            cd "$SITE_DIR"
+            git fetch origin main
+            git reset --hard origin/main
+            git clean -fd -e "public/.well-known" -e ".well-known" || true
+
+            echo " Install npm dependencies..."
+            cd frontend
+            npm ci
+
+            echo " Build production..."
+            VITE_API_BASE_URL="${{ secrets.VITE_API_BASE_URL }}" npm run build
+
+            echo "─────────────────────────────────────"
+            echo " Deploy frontend selesai!"
+            echo "   Hasil build: $SITE_DIR/frontend/dist"
+            echo "─────────────────────────────────────"
+
+      - name: Notifikasi berhasil
+        if: success()
+        run: |
+          echo " Frontend berhasil di-deploy ke https://aira.zenx.my.id"
+
+      - name:  Notifikasi gagal
+        if: failure()
+        run: |
+          echo " Deploy frontend GAGAL! Cek log workflow di atas."

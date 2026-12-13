@@ -1,0 +1,115 @@
+name: Deploy Backend
+
+# ─────────────────────────────────────────────────────────────
+# Trigger: otomatis saat ada push ke branch main
+# yang menyentuh file di folder backend/
+#
+# Site    : https://api.example.com
+# VPS User: deploy-user
+# Path    : /home/deploy-user/htdocs/api.example.com
+# ─────────────────────────────────────────────────────────────
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - ".github/workflows/deploy-backend.yml"
+  # Trigger run for new domain and SSH key config
+
+  # Tombol manual deploy dari tab Actions di GitHub
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: Deploy Laravel ke api.example.com
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Checkout kode
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Deploy ke VPS via SSH sebagai user "deploy-user"
+      - name: SSH Deploy ke VPS
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: deploy-user
+          key: ${{ secrets.BACKEND_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          command_timeout: 15m
+          script: |
+            set -e
+            echo "─────────────────────────────────────────"
+            echo " Deploy Backend — api.example.com"
+            echo "─────────────────────────────────────────"
+
+            SITE_DIR="$HOME/htdocs/api.example.com"
+
+            # Jika belum di-clone, clone dulu
+            if [ ! -d "$SITE_DIR/.git" ]; then
+              echo " Clone repo pertama kali..."
+              # Hapus file bawaan CloudPanel jika ada
+              rm -rf "$SITE_DIR"/* "$SITE_DIR"/.htaccess 2>/dev/null || true
+              git clone https://${{ secrets.GH_PAT }}@github.com/Buthzz/AIRA.git "$SITE_DIR"
+            fi
+
+            echo "⬇  Pull kode terbaru dari main..."
+            cd "$SITE_DIR"
+            git fetch origin main
+            git reset --hard origin/main
+            git clean -fd -e "public/.well-known" -e ".well-known" || true
+
+            echo " Install Composer dependencies (no-dev)..."
+            cd backend
+            composer install \
+              --no-dev \
+              --optimize-autoloader \
+              --no-interaction \
+              --quiet
+
+            echo " Laravel: clear cache lama..."
+            php artisan optimize:clear
+
+            # Copy .env jika belum ada
+            if [ ! -f ".env" ]; then
+              echo " Creating .env from .env.example..."
+              cp .env.example .env
+            fi
+
+            # Generate APP_KEY jika belum ada
+            if ! grep -q "APP_KEY=base64:" .env; then
+              echo " Generating Application Key..."
+              php artisan key:generate --force
+            fi
+
+            echo "  Jalankan database migration..."
+            php artisan migrate --force
+
+            # Jalankan seeder
+            # php artisan db:seed --force
+
+            echo " Rebuild cache production..."
+            php artisan config:cache
+            php artisan route:cache
+            php artisan view:cache
+            php artisan event:cache
+
+            echo " Storage link..."
+            php artisan storage:link 2>/dev/null || true
+
+            echo "─────────────────────────────────────────"
+            echo " Deploy backend selesai!"
+            echo "   Path: $SITE_DIR/backend"
+            echo "─────────────────────────────────────────"
+
+      - name: Notifikasi berhasil
+        if: success()
+        run: |
+          echo " Backend berhasil di-deploy ke https://api.example.com"
+
+      - name: Notifikasi gagal
+        if: failure()
+        run: |
+          echo " Deploy backend GAGAL! Cek log workflow di atas."

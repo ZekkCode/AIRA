@@ -1,0 +1,2 @@
+    Route::get('/{selection}/ticket', [QueueController::class, 'printTicket'])->middleware('role:admin,perawat');
+});
