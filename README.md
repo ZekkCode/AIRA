@@ -98,3 +98,10 @@ Berikut adalah gambaran antarmuka (UI) dari sistem AIRA yang siap untuk diintegr
   <img src="./fix-page-created/dashboard-edukasi.png" width="800" alt="Edukasi">
 - **Profil Saya:**
   <img src="./fix-page-created/dashboard-profil.png" width="800" alt="Profil Pasien">
+
+---
+
+## License
+
+All Rights Reserved — see [LICENSE](./LICENSE). This repository is shared for portfolio viewing and evaluation only; reuse requires prior written permission from the AIRA team.
+
