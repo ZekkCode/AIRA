@@ -22,6 +22,8 @@ on:
 
 jobs:
   deploy:
+    # Kunci dan alamat VPS hanya ada di repo tim, jadi salinan repo ini melewati deploy.
+    if: github.repository == 'Buthzz/AIRA'
     name: Build & Deploy ke aira.zenx.my.id
     runs-on: ubuntu-latest
 
